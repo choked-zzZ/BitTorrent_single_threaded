@@ -26,11 +26,16 @@ fn main() {
             let mut hasher = Sha1::new();
             hasher.update(decode::encoder(info_dict));
             println!("Info Hash: {}", hex::encode(hasher.finalize()));
-            println!("Piece Length: {}", info_dict.get("piece length").unwrap());
+            println!(
+                "Piece Length: {}",
+                info_dict
+                    .get("piece length")
+                    .expect("piece length doesn't exist")
+            );
             println!("Piece Hashed:");
             let piece = info_dict
-                .get("piece")
-                .unwrap()
+                .get("pieces")
+                .expect("pieces doesn't exits")
                 .as_array()
                 .unwrap()
                 .iter()
