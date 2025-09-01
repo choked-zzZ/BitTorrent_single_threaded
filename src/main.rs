@@ -25,7 +25,7 @@ fn main() {
             println!("Length: {}", info_dict.get("length").unwrap());
             let mut hasher = Sha1::new();
             hasher.update(decode::encoder(info_dict));
-            println!("Info hash: {}", hex::encode(hasher.finalize()));
+            println!("Info Hash: {}", hex::encode(hasher.finalize()));
         }
         _ => println!("unknown command: {}", args[1]),
     }
