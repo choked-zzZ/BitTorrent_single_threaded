@@ -26,6 +26,19 @@ fn main() {
             let mut hasher = Sha1::new();
             hasher.update(decode::encoder(info_dict));
             println!("Info Hash: {}", hex::encode(hasher.finalize()));
+            println!("Piece Length: {}", info_dict.get("piece length").unwrap());
+            println!("Piece Hashed:");
+            let piece = info_dict
+                .get("piece")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_i64().unwrap() as u8)
+                .collect::<Vec<u8>>();
+            for part in piece.chunks(20) {
+                println!("{}", hex::encode(part));
+            }
         }
         _ => println!("unknown command: {}", args[1]),
     }
