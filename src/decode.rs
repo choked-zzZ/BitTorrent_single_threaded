@@ -1,46 +1,44 @@
 use serde_json;
 use std::collections::HashMap;
-// pub fn decode_bencoded_value(encoded_value: &str) -> serde_json::Value {
-//     // If encoded_value starts with a digit, it's a number
-//     if encoded_value.chars().next().unwrap().is_digit(10) {
-//         // Example: "5:hello" -> "hello"
-//         let colon_index = encoded_value.find(':').unwrap();
-//         let number_string = &encoded_value[..colon_index];
-//         let number = number_string.parse::<usize>().unwrap();
-//         let string = &encoded_value[colon_index + 1..colon_index + 1 + number];
-//         return serde_json::Value::String(string.to_string());
-//     } else if (encoded_value.starts_with('i') && encoded_value.ends_with('e')) {
-//         let end = encoded_value
-//             .find('e')
-//             .expect("integer should end with \'e\'");
-//         let num = encoded_value[1..end - 1].parse::<i64>().unwrap();
-//         serde_json::json!(num)
-//     } else {
-//         panic!("Unhandled encoded value: {}", encoded_value)
-//     }
-// }
+use std::str::from_utf8;
 
-pub fn decode_bencoded_value(encoded_value: &str) -> serde_json::Value {
+pub fn decode_bencoded_value(encoded_value: &[u8]) -> serde_json::Value {
     decoder(encoded_value, 0).0
 }
 
-fn decoder(s: &str, start_index: usize) -> (serde_json::Value, usize) {
+fn decoder(s: &[u8], start_index: usize) -> (serde_json::Value, usize) {
     // println!("{}, {}", s, start_index);
-    match s.chars().next() {
+    match s.iter().next() {
         None => (serde_json::Value::Null, start_index),
-        Some(c) => match c {
+        Some(&c) => match c as char {
             'e' => (serde_json::Value::Null, start_index + 1),
             '0'..='9' => {
-                let colon_index = s.find(':').expect("String should contain \':\'.");
-                let length = s[..colon_index].parse::<usize>().unwrap();
+                let colon_index = s
+                    .iter()
+                    .position(|&x| x == b':')
+                    .expect("String should contain \':\'.");
+                let length = from_utf8(&s[..colon_index])
+                    .expect("from_utf8 method error.")
+                    .parse::<usize>()
+                    .expect("parse to usize method error.");
+                // let raw_byte = &s[colon_index + 1..colon_index + 1 + length];
+                // let res = if
                 (
-                    serde_json::json!(s[colon_index + 1..colon_index + 1 + length]),
+                    serde_json::json!(
+                        from_utf8(&s[colon_index + 1..colon_index + 1 + length]).unwrap_or("!")
+                    ),
                     start_index + colon_index + length + 1,
                 )
             }
             'i' => {
-                let end = s.find('e').expect("Integer should end with an \'e\'.");
-                let num = s[1..end].parse::<i64>().unwrap();
+                let end = s
+                    .iter()
+                    .position(|&x| x == b'e')
+                    .expect("Integer should end with an \'e\'.");
+                let num = from_utf8(&s[1..end])
+                    .expect("from_utf8 method error.")
+                    .parse::<i64>()
+                    .expect("parse to i64 method error.");
                 (serde_json::json!(num), start_index + end + 1)
             }
             'l' => {
