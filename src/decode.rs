@@ -1,4 +1,5 @@
 use serde_json;
+use std::collections::HashMap;
 // pub fn decode_bencoded_value(encoded_value: &str) -> serde_json::Value {
 //     // If encoded_value starts with a digit, it's a number
 //     if encoded_value.chars().next().unwrap().is_digit(10) {
@@ -55,6 +56,23 @@ fn decoder(s: &str, start_index: usize) -> (serde_json::Value, usize) {
                     array.push(res_val);
                 }
                 (serde_json::json!(array), new_start_index)
+            }
+            'd' => {
+                let mut map = HashMap::new();
+                let mut new_start_index = start_index + 1;
+                let mut key_val;
+                let mut value_val;
+                loop {
+                    (key_val, new_start_index) =
+                        decoder(&s[new_start_index - start_index..], new_start_index);
+                    if key_val == serde_json::Value::Null {
+                        break;
+                    }
+                    (value_val, new_start_index) =
+                        decoder(&s[new_start_index - start_index..], new_start_index);
+                    map.insert(key_val, value_val);
+                }
+                (serde_json::json!(map), new_start_index)
             }
             _ => todo!(),
         },
