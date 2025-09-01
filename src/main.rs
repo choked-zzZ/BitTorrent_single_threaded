@@ -1,3 +1,4 @@
+use sha1::{Digest, Sha1};
 use std::env;
 
 pub mod decode;
@@ -15,15 +16,16 @@ fn main() {
         "info" => {
             let file = &args[2];
             let file_contents = std::fs::read(file).expect("File error.");
-            let decode = decode::decode_bencoded_value(&file_contents);
+            let decode_value = decode::decode_bencoded_value(&file_contents);
+            let info_dict = decode_value.get("info").unwrap();
             println!(
                 "Tracker URL: {}",
-                decode.get("announce").unwrap().as_str().unwrap()
+                decode_value.get("announce").unwrap().as_str().unwrap()
             );
-            println!(
-                "Length: {}",
-                decode.get("info").unwrap().get("length").unwrap()
-            );
+            println!("Length: {}", info_dict.get("length").unwrap());
+            let mut hasher = Sha1::new();
+            hasher.update(decode::encoder(info_dict));
+            println!("Info hash: {}", hex::encode(hasher.finalize()));
         }
         _ => println!("unknown command: {}", args[1]),
     }

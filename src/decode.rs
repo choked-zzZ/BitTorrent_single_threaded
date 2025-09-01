@@ -21,14 +21,16 @@ fn decoder(s: &[u8], start_index: usize) -> (serde_json::Value, usize) {
                     .expect("from_utf8 method error.")
                     .parse::<usize>()
                     .expect("parse to usize method error.");
-                // let raw_byte = &s[colon_index + 1..colon_index + 1 + length];
-                // let res = if
-                (
-                    serde_json::json!(
-                        from_utf8(&s[colon_index + 1..colon_index + 1 + length]).unwrap_or("!")
+                let raw_byte = &s[colon_index + 1..colon_index + 1 + length];
+                // println!("{raw_byte:?}");
+                match from_utf8(raw_byte) {
+                    Ok(s) => (serde_json::json!(s), start_index + colon_index + length + 1),
+                    Err(_) => (
+                        serde_json::json!(raw_byte),
+                        // serde_json::json!("1"),
+                        start_index + colon_index + length + 1,
                     ),
-                    start_index + colon_index + length + 1,
-                )
+                }
             }
             'i' => {
                 let end = s
@@ -74,5 +76,47 @@ fn decoder(s: &[u8], start_index: usize) -> (serde_json::Value, usize) {
             }
             _ => todo!(),
         },
+    }
+}
+
+pub fn encoder(val: &serde_json::Value) -> Vec<u8> {
+    match val {
+        serde_json::Value::Null => unreachable!(),
+        serde_json::Value::Number(num) => {
+            let mut res = vec![b'i'];
+            res.extend(num.to_string().bytes());
+            res.push(b'e');
+            res
+        }
+        serde_json::Value::String(s) => {
+            let bytes = s.bytes().collect::<Vec<u8>>();
+            let length = bytes.len();
+            let mut res = Vec::new();
+            res.extend(length.to_string().bytes());
+            res.push(b':');
+            res.extend(bytes);
+            res
+        }
+        serde_json::Value::Object(mp) => {
+            let mut res = vec![b'd'];
+            for (key, val) in mp.iter() {
+                res.extend(encoder(&serde_json::Value::String(key.clone())));
+                res.extend(encoder(val));
+            }
+            res.push(b'e');
+            res
+        }
+        serde_json::Value::Array(vec) => {
+            let bytes = vec
+                .iter()
+                .map(|x| x.as_i64().unwrap() as u8)
+                .collect::<Vec<_>>();
+            let mut res = Vec::new();
+            res.extend(bytes.len().to_string().bytes());
+            res.push(b':');
+            res.extend(bytes);
+            res
+        }
+        _ => unreachable!(),
     }
 }
