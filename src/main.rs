@@ -45,6 +45,49 @@ fn main() {
                 println!("{}", hex::encode(part));
             }
         }
+        "peers" => {
+            let file = &args[2];
+            let file_contents = std::fs::read(file).expect("File error.");
+            let decode_value = decode::decode_bencoded_value(&file_contents);
+            let info_dict = decode_value.get("info").unwrap();
+            let mut hasher = Sha1::new();
+            hasher.update(decode::encoder(info_dict));
+            let info_hash = hasher.finalize().into_iter().collect::<Vec<u8>>();
+
+            let resp = reqwest::blocking::get(format!(
+                "{}?info_hash={}&peer_id={}&port={}&uploaded={}&downloaded={}&left={}&compact={}",
+                decode_value.get("announce").unwrap().as_str().unwrap(),
+                urlencoding::encode_binary(&info_hash),
+                "00000111110000011111",
+                "6881",
+                "0",
+                "0",
+                info_dict.get("length").unwrap(),
+                "1",
+            ))
+            .unwrap()
+            .bytes()
+            .unwrap();
+            let decoded_resp = decode::decode_bencoded_value(&resp);
+            let peers_list = decoded_resp
+                .get("peers")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_i64().unwrap())
+                .collect::<Vec<i64>>();
+            for slice in peers_list.chunks(6) {
+                println!(
+                    "{}.{}.{}.{}:{}",
+                    slice[0],
+                    slice[1],
+                    slice[2],
+                    slice[3],
+                    slice[4] * 256 + slice[5]
+                );
+            }
+        }
         _ => println!("unknown command: {}", args[1]),
     }
 }
