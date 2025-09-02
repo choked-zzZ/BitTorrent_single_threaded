@@ -1,7 +1,13 @@
 use sha1::{Digest, Sha1};
 use std::env;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 
 pub mod decode;
+
+fn peer_id_gen() -> [u8; 20] {
+    [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -87,6 +93,34 @@ fn main() {
                     slice[4] * 256 + slice[5]
                 );
             }
+        }
+        "handshake" => {
+            let file = &args[2];
+            let ip_addr = &args[3];
+
+            let mut stream = TcpStream::connect(ip_addr).unwrap();
+
+            let file_contents = std::fs::read(file).expect("File error.");
+            let decode_value = decode::decode_bencoded_value(&file_contents);
+            let info_dict = decode_value.get("info").unwrap();
+            let mut hasher = Sha1::new();
+            hasher.update(decode::encoder(info_dict));
+            let info_hash = hasher.finalize().into_iter().collect::<Vec<u8>>();
+            let pstr = b"BitTorrent protocol";
+
+            let mut handshake_content = Vec::new();
+            handshake_content.push(pstr.len() as u8);
+            handshake_content.extend_from_slice(pstr);
+            handshake_content.extend_from_slice(&[0u8; 8]);
+            handshake_content.extend_from_slice(&info_hash);
+            handshake_content.extend_from_slice(&peer_id_gen());
+
+            stream.write_all(&handshake_content).unwrap();
+
+            let mut buffer = [0u8; 68];
+            stream.read_exact(&mut buffer).unwrap();
+
+            println!("Peer ID: {}", hex::encode(&buffer[48..68]));
         }
         _ => println!("unknown command: {}", args[1]),
     }
