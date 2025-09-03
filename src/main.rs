@@ -464,6 +464,38 @@ fn main() {
 
             let peer_id = &handshake_buffer[48..];
             println!("Peer ID: {}", hex::encode(peer_id));
+
+            let mut msg_type = 9u8;
+            while msg_type != 5 {
+                (msg_type, _) = peer_message_reader(&mut stream).unwrap();
+            }
+
+            let extension_support = handshake_buffer[25] != 0;
+
+            if extension_support {
+                let mut dict = serde_json::Map::new();
+                let mut extension_dict = serde_json::Map::new();
+                extension_dict.insert(
+                    "ut_metadata".to_owned(),
+                    serde_json::Value::Number(serde_json::Number::from(1)),
+                );
+                dict.insert("m".to_owned(), serde_json::Value::Object(extension_dict));
+                let bencoded_dict = serde_bencode::to_bytes(&dict).unwrap();
+                println!("{}", str::from_utf8(&bencoded_dict).unwrap());
+                let ext_hs_len = (1 + 1 + bencoded_dict.len() as u32).to_be_bytes();
+
+                let mut extension_handshake = Vec::new();
+
+                extension_handshake.extend_from_slice(&ext_hs_len);
+                extension_handshake.push(20u8);
+                extension_handshake.push(0u8);
+                extension_handshake.extend_from_slice(&bencoded_dict);
+                println!("{:?}", extension_handshake);
+
+                stream.write_all(&extension_handshake).unwrap();
+
+                let (_msg_type, _payload_read) = peer_message_reader(&mut stream).unwrap();
+            }
         }
         _ => println!("unknown command: {}", args[1]),
     }
