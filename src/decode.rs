@@ -74,7 +74,10 @@ fn decoder(s: &[u8], start_index: usize) -> (serde_json::Value, usize) {
                 }
                 (serde_json::json!(map), new_start_index)
             }
-            _ => todo!(),
+            c => {
+                println!("{c}");
+                todo!()
+            }
         },
     }
 }
