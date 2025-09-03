@@ -253,6 +253,141 @@ fn main() {
             // std::fs::write(download_addr, &payload_read[8..]).unwrap();
             println!("Success");
         }
+        "download" => {
+            let download_addr = &args[3];
+            let file = &args[4];
+            let file_contents = std::fs::read(file).expect("File error.");
+            let decode_value = decode::decode_bencoded_value(&file_contents);
+            let info_dict = decode_value.get("info").unwrap();
+            let file_length = info_dict.get("length").unwrap().as_u64().unwrap();
+            let piece_length = info_dict.get("piece length").unwrap().as_u64().unwrap();
+            let mut hasher = Sha1::new();
+            hasher.update(decode::encoder(info_dict));
+            let info_hash = hasher.finalize().into_iter().collect::<Vec<u8>>();
+            let mut f = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(false)
+                .open(download_addr)
+                .expect("Open file err.");
+
+            let resp = reqwest::blocking::get(format!(
+                "{}?info_hash={}&peer_id={}&port={}&uploaded={}&downloaded={}&left={}&compact={}",
+                decode_value.get("announce").unwrap().as_str().unwrap(),
+                urlencoding::encode_binary(&info_hash),
+                "00000111110000011111",
+                "6881",
+                "0",
+                "0",
+                info_dict.get("length").unwrap(),
+                "1",
+            ))
+            .unwrap()
+            .bytes()
+            .unwrap();
+            println!("{:?}", resp);
+            let decoded_resp = decode::decode_bencoded_value(&resp);
+            let peers_list = decoded_resp
+                .get("peers")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_i64().unwrap())
+                .collect::<Vec<i64>>();
+            let mut peers_ip_addrs = Vec::new();
+            for slice in peers_list.chunks(6) {
+                peers_ip_addrs.push(format!(
+                    "{}.{}.{}.{}:{}",
+                    slice[0],
+                    slice[1],
+                    slice[2],
+                    slice[3],
+                    slice[4] * 256 + slice[5]
+                ));
+            }
+            let mut stream = TcpStream::connect(&peers_ip_addrs[0]).unwrap();
+
+            let pstr = b"BitTorrent protocol";
+
+            let mut handshake_content = Vec::new();
+            handshake_content.push(pstr.len() as u8);
+            handshake_content.extend_from_slice(pstr);
+            handshake_content.extend_from_slice(&[0u8; 8]);
+            handshake_content.extend_from_slice(&info_hash);
+            handshake_content.extend_from_slice(&peer_id_gen());
+
+            stream.write_all(&handshake_content).unwrap();
+
+            let mut handshake_buffer = [0u8; 68];
+            stream.read_exact(&mut handshake_buffer).unwrap();
+
+            // let (msg_type, payload) = peer_message_reader(&mut stream).unwrap();
+            let mut msg_type = 9u8;
+            while msg_type != 5 {
+                (msg_type, _) = peer_message_reader(&mut stream).unwrap();
+            }
+
+            stream.write_all(&[0, 0, 0, 1, 2]).unwrap();
+
+            while msg_type != 1 {
+                (msg_type, _) = peer_message_reader(&mut stream).unwrap();
+            }
+
+            // let mut entire_file_data = Vec::new();
+            let pieces_number_count = file_length.div_ceil(piece_length);
+            for piece_index in 0..pieces_number_count {
+                let mut piece_data = Vec::new();
+                let block_size = 1u32 << 14;
+                let is_last_piece = piece_index == pieces_number_count - 1;
+
+                let mut remaining_size = if is_last_piece {
+                    file_length % piece_length
+                } else {
+                    piece_length
+                } as u32;
+                println!("total size:{}", remaining_size);
+                let mut offset = 0u32;
+                while remaining_size > 0 {
+                    msg_type = 0;
+                    let mut payload_write = Vec::new();
+                    let mut payload_read = Vec::new();
+                    let single_block_size = remaining_size.min(block_size);
+                    remaining_size -= single_block_size;
+                    payload_write.extend_from_slice(&13u32.to_be_bytes());
+                    payload_write.push(6);
+                    payload_write.extend_from_slice(&(piece_index as u32).to_be_bytes());
+                    payload_write.extend_from_slice(&offset.to_be_bytes());
+                    payload_write.extend_from_slice(&single_block_size.to_be_bytes());
+                    stream.write_all(&payload_write).unwrap();
+                    while msg_type != 7 {
+                        (msg_type, payload_read) = peer_message_reader(&mut stream).unwrap();
+                    }
+                    println!("the len: {} ", payload_read.len(),);
+                    let (index, rest) = payload_read.split_at(4);
+                    let (begin, block) = rest.split_at(4);
+                    let index = u32::from_be_bytes(index.try_into().unwrap());
+                    assert_eq!(index as u64, piece_index);
+                    let _begin = u32::from_be_bytes(begin.try_into().unwrap());
+                    if index as u64 != piece_index {
+                        eprintln!(
+                            "index {index} is different from the request index {piece_index}"
+                        );
+                    }
+                    piece_data.extend_from_slice(block);
+                    offset += single_block_size;
+                }
+                // assert_eq!(offset as u64, piece_length);
+                println!("{} {}", offset, piece_length);
+                f.write_all(&piece_data).expect("Write in error");
+                // entire_file_data.push(piece_data);
+
+                // let file_offset = piece_length * index as u64 + begin as u64;
+
+                // std::fs::write(download_addr, &payload_read[8..]).unwrap();
+                println!("Success");
+            }
+        }
         _ => println!("unknown command: {}", args[1]),
     }
 }
