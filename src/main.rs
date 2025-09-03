@@ -392,13 +392,78 @@ fn main() {
             let magnet_link = &args[2];
             let hash_index = magnet_link.find("urn:btih:").unwrap() + "urn:btih:".len();
             let file_name_index = magnet_link.find("&dn=").unwrap() + "&dn=".len();
-            let tracker_url_index = magnet_link.find("&tr=").unwrap() + "&tr=".len();
             let info_hash = &magnet_link[hash_index..hash_index + 40];
-            let file_name = &magnet_link[file_name_index..tracker_url_index - 4];
+            let tracker_url_index = magnet_link.find("&tr=").unwrap() + "&tr=".len();
+            let _file_name = &magnet_link[file_name_index..tracker_url_index - 4];
             let tracker_url = urlencoding::decode(&magnet_link[tracker_url_index..])
                 .expect("Decoding tracker url failed.");
             println!("Tracker URL: {}", tracker_url);
             println!("Info Hash: {}", info_hash);
+        }
+        "magnet_handshake" => {
+            let magnet_link = &args[2];
+            let hash_index = magnet_link.find("urn:btih:").unwrap() + "urn:btih:".len();
+            let file_name_index = magnet_link.find("&dn=").unwrap() + "&dn=".len();
+            let tracker_url_index = magnet_link.find("&tr=").unwrap() + "&tr=".len();
+            let info_hash = hex::decode(&magnet_link[hash_index..hash_index + 40]).unwrap();
+            let _file_name = &magnet_link[file_name_index..tracker_url_index - 4];
+            let tracker_url = urlencoding::decode(&magnet_link[tracker_url_index..])
+                .expect("Decoding tracker url failed.");
+            assert_eq!(info_hash.len(), 20);
+            println!("{tracker_url}");
+            let resp = reqwest::blocking::get(format!(
+                "{}?info_hash={}&peer_id={}&port={}&uploaded={}&downloaded={}&left={}&compact={}",
+                tracker_url,
+                urlencoding::encode_binary(&info_hash),
+                "00000111110000011111",
+                "6881",
+                "0",
+                "0",
+                "999", //just a made up value
+                "1",
+            ))
+            .unwrap()
+            .bytes()
+            .unwrap();
+            let decoded_resp = decode::decode_bencoded_value(&resp);
+            let peers_list = decoded_resp
+                .get("peers")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_i64().unwrap())
+                .collect::<Vec<i64>>();
+            let mut peers_ip_addrs = Vec::new();
+            for slice in peers_list.chunks(6) {
+                peers_ip_addrs.push(format!(
+                    "{}.{}.{}.{}:{}",
+                    slice[0],
+                    slice[1],
+                    slice[2],
+                    slice[3],
+                    slice[4] * 256 + slice[5]
+                ));
+            }
+
+            let mut stream = TcpStream::connect(&peers_ip_addrs[0]).unwrap();
+
+            let pstr = b"BitTorrent protocol";
+
+            let mut handshake_content = Vec::new();
+            handshake_content.push(pstr.len() as u8);
+            handshake_content.extend_from_slice(pstr);
+            handshake_content.extend_from_slice(&[0u8, 0, 0, 0, 0, 16, 0, 0]);
+            handshake_content.extend_from_slice(&info_hash);
+            handshake_content.extend_from_slice(&peer_id_gen());
+
+            stream.write_all(&handshake_content).unwrap();
+
+            let mut handshake_buffer = [0u8; 68];
+            stream.read_exact(&mut handshake_buffer).unwrap();
+
+            let peer_id = &handshake_buffer[48..];
+            println!("Peer ID: {}", hex::encode(peer_id));
         }
         _ => println!("unknown command: {}", args[1]),
     }
