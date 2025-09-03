@@ -480,8 +480,7 @@ fn main() {
                     serde_json::Value::Number(serde_json::Number::from(1)),
                 );
                 dict.insert("m".to_owned(), serde_json::Value::Object(extension_dict));
-                let bencoded_dict = serde_bencode::to_bytes(&dict).unwrap();
-                println!("{}", str::from_utf8(&bencoded_dict).unwrap());
+                let bencoded_dict = decode::encoder(&serde_json::Value::Object(dict));
                 let ext_hs_len = (1 + 1 + bencoded_dict.len() as u32).to_be_bytes();
 
                 let mut extension_handshake = Vec::new();
@@ -490,11 +489,24 @@ fn main() {
                 extension_handshake.push(20u8);
                 extension_handshake.push(0u8);
                 extension_handshake.extend_from_slice(&bencoded_dict);
-                println!("{:?}", extension_handshake);
 
                 stream.write_all(&extension_handshake).unwrap();
 
-                let (_msg_type, _payload_read) = peer_message_reader(&mut stream).unwrap();
+                let mut payload_read = Vec::new();
+                while msg_type != 20 {
+                    (msg_type, payload_read) = peer_message_reader(&mut stream).unwrap();
+                }
+                let peer_extension_dict = decode::decode_bencoded_value(&payload_read[1..]);
+                let peer_metadata_ext_id = peer_extension_dict
+                    .get("m")
+                    .unwrap()
+                    .as_object()
+                    .unwrap()
+                    .get("ut_metadata")
+                    .unwrap()
+                    .as_i64()
+                    .unwrap();
+                println!("Peer Metadata Extension ID: {peer_metadata_ext_id}");
             }
         }
         _ => println!("unknown command: {}", args[1]),
@@ -513,10 +525,8 @@ fn peer_message_reader(stream: &mut TcpStream) -> Result<(u8, Vec<u8>), ()> {
     stream.read_exact(&mut msg_type_buffer).unwrap();
     let msg_type = msg_type_buffer[0];
 
-    println!("{length} with message type {msg_type}");
     let mut payload = vec![0; (length - 1) as usize];
     stream.read_exact(&mut payload).unwrap();
-    println!("allocated");
 
     Ok((msg_type, payload))
 }
