@@ -388,6 +388,18 @@ fn main() {
                 println!("Success");
             }
         }
+        "magnet_parse" => {
+            let magnet_link = &args[2];
+            let hash_index = magnet_link.find("urn:btih:").unwrap() + "urn:btih:".len();
+            let file_name_index = magnet_link.find("&dn=").unwrap() + "&dn=".len();
+            let tracker_url_index = magnet_link.find("&tr=").unwrap() + "&tr=".len();
+            let info_hash = &magnet_link[hash_index..hash_index + 40];
+            let file_name = &magnet_link[file_name_index..tracker_url_index - 4];
+            let tracker_url = urlencoding::decode(&magnet_link[tracker_url_index..])
+                .expect("Decoding tracker url failed.");
+            println!("Tracker URL: {}", tracker_url);
+            println!("Info Hash: {}", info_hash);
+        }
         _ => println!("unknown command: {}", args[1]),
     }
 }
