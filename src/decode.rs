@@ -6,7 +6,7 @@ pub fn decode_bencoded_value(encoded_value: &[u8]) -> serde_json::Value {
     decoder(encoded_value, 0).0
 }
 
-fn decoder(s: &[u8], start_index: usize) -> (serde_json::Value, usize) {
+pub fn decoder(s: &[u8], start_index: usize) -> (serde_json::Value, usize) {
     // println!("{}, {}", s, start_index);
     match s.iter().next() {
         None => (serde_json::Value::Null, start_index),
@@ -74,10 +74,7 @@ fn decoder(s: &[u8], start_index: usize) -> (serde_json::Value, usize) {
                 }
                 (serde_json::json!(map), new_start_index)
             }
-            c => {
-                println!("{c}");
-                todo!()
-            }
+            _ => (serde_json::Value::Null, start_index),
         },
     }
 }

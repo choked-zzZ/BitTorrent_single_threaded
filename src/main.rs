@@ -1,8 +1,8 @@
 use sha1::{Digest, Sha1};
+use std::env;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::{env, io};
 
 pub mod decode;
 
@@ -519,7 +519,7 @@ fn main() {
             let tracker_url = urlencoding::decode(&magnet_link[tracker_url_index..])
                 .expect("Decoding tracker url failed.");
             assert_eq!(info_hash.len(), 20);
-            println!("{tracker_url}");
+            println!("Tracker URL: {tracker_url}");
             let resp = reqwest::blocking::get(format!(
                 "{}?info_hash={}&peer_id={}&port={}&uploaded={}&downloaded={}&left={}&compact={}",
                 tracker_url,
@@ -572,7 +572,7 @@ fn main() {
             stream.read_exact(&mut handshake_buffer).unwrap();
 
             let peer_id = &handshake_buffer[48..];
-            println!("Peer ID: {}", hex::encode(peer_id));
+            // println!("Peer ID: {}", hex::encode(peer_id));
 
             let mut msg_type = 9u8;
             while msg_type != 5 {
@@ -615,7 +615,7 @@ fn main() {
                     .unwrap()
                     .as_i64()
                     .unwrap() as u8;
-                println!("Peer Metadata Extension ID: {peer_metadata_ext_id}");
+                // println!("Peer Metadata Extension ID: {peer_metadata_ext_id}");
 
                 let mut payload_write = Vec::new();
                 let mut dict = serde_json::Map::new();
@@ -627,7 +627,10 @@ fn main() {
                     "piece".to_owned(),
                     serde_json::Value::Number(serde_json::Number::from(0)),
                 );
-                let bencoded_dict = decode::encoder(&serde_json::Value::Object(dict));
+                // let bencoded_dict = decode::encoder(&serde_json::Value::Object(dict));
+                let bencoded_dict =
+                    serde_bencode::to_bytes(&serde_json::Value::Object(dict)).unwrap();
+                println!("{}", &str::from_utf8(&bencoded_dict).unwrap());
 
                 payload_write
                     .extend_from_slice(&(1 + 1 + bencoded_dict.len() as u32).to_be_bytes());
@@ -636,6 +639,47 @@ fn main() {
                 payload_write.extend_from_slice(&bencoded_dict);
 
                 stream.write_all(&payload_write).unwrap();
+
+                msg_type = 0;
+                while msg_type != 20 {
+                    (msg_type, payload_read) = peer_message_reader(&mut stream).unwrap();
+                }
+
+                let mut payload_bencoded_dict = payload_read.split_off(1);
+                let (metadata_info_dict, index) = decode::decoder(&payload_bencoded_dict, 0);
+                assert_eq!(
+                    metadata_info_dict.get("msg_type").unwrap().as_i64(),
+                    Some(1)
+                );
+                assert_eq!(metadata_info_dict.get("piece").unwrap().as_i64(), Some(0));
+                let total_size = metadata_info_dict
+                    .get("total_size")
+                    .unwrap()
+                    .as_i64()
+                    .unwrap() as usize;
+                assert_eq!(total_size, payload_bencoded_dict.len() - index);
+
+                let bencoded_metadata = payload_bencoded_dict.split_off(index);
+                let metadata = decode::decode_bencoded_value(&bencoded_metadata);
+
+                println!("This is the metadata_info_dict: {metadata_info_dict}");
+                println!("This is the metadata: {metadata}");
+
+                println!("Length: {}", metadata.get("length").unwrap());
+                println!("Info Hash: {}", hex::encode(&info_hash));
+                println!("Piece Length: {}", metadata.get("piece length").unwrap());
+                println!("Piece Hashes: ");
+                let pieces_hashes = metadata
+                    .get("pieces")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_i64().unwrap() as u8)
+                    .collect::<Vec<_>>();
+                for i in (0..pieces_hashes.len()).step_by(20) {
+                    println!("{}", hex::encode(&pieces_hashes[i..i + 20]));
+                }
             }
         }
         _ => println!("unknown command: {}", args[1]),
